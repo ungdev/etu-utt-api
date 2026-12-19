@@ -32,7 +32,7 @@ model AssoAccessAttempt {
   createdAt                 DateTime                @default(now())
   userId                    String
   assoEmail                 String                  @db.VarChar(100)
-  action                    String?                 @db.VarChar(10)
+  action                    AssoAccessAction?
   accepted                  Boolean
   status                    AssoAccessAttemptStatus @default(REQUESTED)
   failureReason             Int?                    @db.UnsignedSmallInt
@@ -136,4 +136,9 @@ enum AssoAccessAttemptStatus {
   REJECTED
   CONFIRMED
   CONFIRM_FAILED
+}
+
+enum AssoAccessAction {
+  CREATE
+  CLAIM
 }

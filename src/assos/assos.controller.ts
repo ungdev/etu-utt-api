@@ -29,17 +29,14 @@ import { AssosMemberCreateReqDto } from '@/assos/dto/req/assos-member-create-req
 import { AssosMemberUpdateReqDto } from '@/assos/dto/req/assos-member-update-req.dto.js';
 import { AssoMembershipResDto } from '@/assos/dto/res/assos-membership-res.dto.js';
 import { UsersService } from '@/users/users.service.js';
-import { ConfigService } from '@/config/config.service.js';
 import { AssosUpdateReqDto } from '@/assos/dto/req/assos-update-req.dto.js';
 import { ImageMediaPreset } from '@/prisma/types.js';
-import { MailService } from '@/mail/mail.service.js';
 import { AssosAccessRequestReqDto } from '@/assos/dto/req/assos-access-request-req.dto.js';
 import { AssosAccessConfirmReqDto } from '@/assos/dto/req/assos-access-confirm-req.dto.js';
 import { AssosAccessInfoResDto } from '@/assos/dto/res/assos-access-info-res.dto.js';
 import { AssosAccessRequestResDto } from '@/assos/dto/res/assos-access-request-res.dto.js';
 import { AssosAccessConfirmResDto } from '@/assos/dto/res/assos-access-confirm-res.dto.js';
 import { AssosAccessAttemptResDto } from '@/assos/dto/res/assos-access-attempt-res.dto.js';
-import { PrismaService } from '@/prisma/prisma.service.js';
 import { isValidLexicalContent } from '@ungdev/rich-turbo-editor';
 
 @Controller('assos')
@@ -48,10 +45,7 @@ export class AssosController {
   constructor(
     readonly assosService: AssosService,
     readonly userService: UsersService,
-    readonly config: ConfigService,
-    readonly prisma: PrismaService,
     readonly mediaService: ImageMediaService,
-    readonly mailService: MailService,
   ) {}
 
   @Get()
@@ -289,24 +283,7 @@ export class AssosController {
     @GetUser() user: User,
     @Body() body: AssosAccessRequestReqDto,
   ): Promise<AssosAccessRequestResDto> {
-    const { action, token, email } = await this.assosService.requestAssoAccess(user, body.email);
-
-    const application = await this.prisma.apiApplication.findUnique({
-      where: { id: this.config.ETUUTT_WEBSITE_APPLICATION_ID },
-      select: { redirectUrl: true },
-    });
-    if (!application) throw new Error('The EtuUTT website application does not exist');
-    const link = new URL('/assos/access', application.redirectUrl);
-    link.searchParams.set('token', token);
-    this.mailService.send(
-      email,
-      'Validation d’accès association',
-      undefined,
-      { action, email },
-      `Pour valider votre demande, utilisez ce lien : ${link}`,
-    );
-
-    return { action, email };
+    return this.assosService.requestAssoAccess(user, body.email);
   }
 
   @Post('/access/confirm')
@@ -318,15 +295,6 @@ export class AssosController {
     @Body() body: AssosAccessConfirmReqDto,
   ): Promise<AssosAccessConfirmResDto> {
     const result = await this.assosService.confirmAssoAccess(user, body.token, body.name);
-    const actionLabel = result.action === 'CREATE' ? 'créée' : 'réclamée';
-    this.mailService.send(
-      result.asso.mail,
-      `Association ${actionLabel} sur EtuUTT`,
-      undefined,
-      { action: result.action, asso: result.asso, user },
-      `Bonjour,\n\nL'association "${result.asso.name}" a été ${actionLabel} sur le site EtuUTT par ${user.firstName} ${user.lastName}.`,
-    );
-
     return {
       action: result.action,
       asso: {

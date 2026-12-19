@@ -26,6 +26,7 @@ type MockPrisma = {
   normalize: { asso: { findUnique: Mock } };
   assoSympa: { findUnique: Mock };
   assoMembership: { count: Mock };
+  apiApplication: { findUnique: Mock };
   assoAccessAttempt: { create: Mock; update: Mock };
   $transaction: Mock;
 };
@@ -40,6 +41,9 @@ function createService() {
     normalize: { asso: { findUnique: vi.fn() } },
     assoSympa: { findUnique: vi.fn() },
     assoMembership: { count: vi.fn() },
+    apiApplication: {
+      findUnique: vi.fn().mockResolvedValue({ redirectUrl: 'https://etu.utt.fr' }),
+    },
     assoAccessAttempt: { create: vi.fn().mockResolvedValue({}), update: vi.fn().mockResolvedValue({}) },
     $transaction: vi.fn(),
   };
@@ -54,8 +58,10 @@ function createService() {
       ASSOS_MAX_CLAIMS_PER_ASSO: 3,
       ASSOS_MAX_CLAIMS_PER_USER: 5,
       ASSOS_CLAIM_TOKEN_EXPIRATION: 900,
+      ETUUTT_WEBSITE_APPLICATION_ID: 'application-id',
     } as unknown as ConfigService,
     jwt as unknown as JwtService,
+    { send: vi.fn() } as unknown as MailService,
   );
   return { service, prisma, jwt };
 }

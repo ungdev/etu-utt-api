@@ -19,6 +19,7 @@ import { AssosMemberUpdateReqDto } from '@/assos/dto/req/assos-member-update-req
 import { AppException, ERROR_CODE } from '@/exceptions.js';
 import { AssosUpdateReqDto } from '@/assos/dto/req/assos-update-req.dto.js';
 import { AssosAccessAttemptResDto } from '@/assos/dto/res/assos-access-attempt-res.dto.js';
+import { MailService } from '@/mail/mail.service.js';
 
 @Injectable()
 export class AssosService {
@@ -29,7 +30,40 @@ export class AssosService {
     readonly prisma: PrismaService,
     readonly config: ConfigService,
     readonly jwt: JwtService,
+    readonly mailService: MailService,
   ) {}
+
+  private async sendAccessRequestEmail(email: string, action: AssoAccessAction, token: string): Promise<void> {
+    const application = await this.prisma.apiApplication.findUnique({
+      where: { id: this.config.ETUUTT_WEBSITE_APPLICATION_ID },
+      select: { redirectUrl: true },
+    });
+    if (!application) throw new Error('The EtuUTT website application does not exist');
+    const link = new URL('/assos/access', application.redirectUrl);
+    link.searchParams.set('token', token);
+    this.mailService.send(
+      email,
+      'Validation d’accès association',
+      undefined,
+      { action, email },
+      `Pour valider votre demande, utilisez ce lien : ${link}`,
+    );
+  }
+
+  private sendAccessConfirmationEmail(
+    action: AssoAccessAction,
+    asso: { mail: string; name: string },
+    user: User,
+  ): void {
+    const actionLabel = action === AssoAccessAction.CREATE ? 'créée' : 'réclamée';
+    this.mailService.send(
+      asso.mail,
+      `Association ${actionLabel} sur EtuUTT`,
+      undefined,
+      { action, asso, user },
+      `Bonjour,\n\nL'association "${asso.name}" a été ${actionLabel} sur le site EtuUTT par ${user.firstName} ${user.lastName}.`,
+    );
+  }
 
   private getAccessRequestKey(scope: 'user' | 'asso', value: string): string {
     return `${scope}:${value}`;
@@ -46,7 +80,16 @@ export class AssosService {
     status: AssoAccessAttemptStatus = AssoAccessAttemptStatus.REQUESTED,
   ): Promise<void> {
     await this.prisma.assoAccessAttempt.create({
-      data: { userId, assoEmail, accepted, action, failureReason, tokenId, ...(assoId ? { assoId } : {}), status },
+      data: {
+        userId,
+        assoEmail,
+        accepted,
+        action: action ?? undefined,
+        failureReason,
+        tokenId,
+        ...(assoId ? { assoId } : {}),
+        status,
+      },
     });
   }
 
@@ -106,7 +149,7 @@ export class AssosService {
         endAt: { gte: new Date() },
         OR: [
           { role: { isPresident: true } },
-          { permissions: { some: { id: { in: ['manage_infos', 'manage_members', 'manage_roles', 'weekly'] } } } },
+          { permissions: { some: { id: 'manage_members' } } },
         ],
       },
     });
@@ -166,6 +209,7 @@ export class AssosService {
       );
 
       await this.recordAccessAttempt(user.id, assoEmail, true, action, undefined, tokenId, assoId);
+      await this.sendAccessRequestEmail(assoEmail, action, token);
       this.logger.log(`Association access requested by user ${user.id} for ${assoEmail}; action=${action}`);
       return { action, token, email: assoEmail };
     } catch (error: unknown) {
@@ -192,6 +236,7 @@ export class AssosService {
 
     return attempts.map((attempt) => ({
       ...attempt,
+      action: attempt.action as AssoAccessAction | null,
       status: attempt.status as AssoAccessAttemptStatus,
     }));
   }
@@ -336,7 +381,7 @@ export class AssosService {
             startAt: new Date(),
             endAt: new Date(Date.now() + this.config.ASSOS_CLAIM_TOKEN_EXPIRATION * 1000),
             permissions: {
-              connect: [{ id: 'manage_infos' }, { id: 'manage_members' }, { id: 'manage_roles' }, { id: 'weekly' }],
+              connect: [{ id: 'manage_members' }],
             },
           },
         });
@@ -345,6 +390,7 @@ export class AssosService {
       });
 
       await this.markAccessAttemptConfirmed(data.jti, createdAsso.id, action);
+      this.sendAccessConfirmationEmail(action, createdAsso, user);
       return { action: AssoAccessAction.CREATE as const, asso: createdAsso };
     }
 
@@ -375,7 +421,7 @@ export class AssosService {
           startAt: new Date(),
           endAt: new Date(new Date().getTime() + 7 * 24 * 60 * 60 * 1000),
           permissions: {
-            connect: [{ id: 'manage_infos' }, { id: 'manage_members' }, { id: 'manage_roles' }, { id: 'weekly' }],
+            connect: [{ id: 'manage_members' }],
           },
         },
       });
@@ -384,6 +430,7 @@ export class AssosService {
     });
 
     await this.markAccessAttemptConfirmed(data.jti, existingAsso.id, action);
+    this.sendAccessConfirmationEmail(action, existingAsso, user);
     return { action: AssoAccessAction.CLAIM, asso: existingAsso, membership: createdMembership };
   }
 

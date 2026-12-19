@@ -38,6 +38,10 @@ export class AuthService {
     private semesterService: SemesterService,
   ) {}
 
+  private isAllowedCasUserType(type?: UserType): boolean {
+    return type === UserType.STUDENT || type === UserType.TEACHER || type === UserType.EMPLOYEE;
+  }
+
   /**
    * Creates a new user from the data that is provided to this function.
    * It returns an access token that the user can then use to authenticate their requests.
@@ -46,10 +50,6 @@ export class AuthService {
    * @param fetchLdap Whether user information should be imported from the UTT LDAP.
    * @param tokenExpiresIn The time the return token will be valid, in seconds. If not given, token will not expire.
    */
-  private isAllowedCasUserType(type?: UserType): boolean {
-    return type === UserType.STUDENT || type === UserType.TEACHER || type === UserType.EMPLOYEE;
-  }
-
   async signUp(
     dto: RegisterUserData,
     applicationId: string,

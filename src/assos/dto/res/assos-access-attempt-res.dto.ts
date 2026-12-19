@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { AssoAccessAttemptStatus } from '@/assos/interfaces/asso.interface.js';
+import { AssoAccessAction, AssoAccessAttemptStatus } from '@/assos/interfaces/asso.interface.js';
 
 export class AssosAccessAttemptResDto {
   @ApiProperty()
@@ -11,8 +11,8 @@ export class AssosAccessAttemptResDto {
   @ApiProperty()
   assoEmail: string;
 
-  @ApiProperty({ enum: ['CREATE', 'CLAIM'], nullable: true })
-  action: string | null;
+  @ApiProperty({ enum: AssoAccessAction, nullable: true })
+  action: AssoAccessAction | null;
 
   @ApiProperty()
   accepted: boolean;
