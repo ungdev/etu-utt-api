@@ -1,4 +1,3 @@
-// src/apps/webhooks.module.ts
 import { DynamicModule, INestApplication, VersioningType } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { PrismaModule } from '@/prisma/prisma.module.js';
