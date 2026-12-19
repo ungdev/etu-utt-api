@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiAppErrorResponse, paginatedResponseDto } from '@/app.dto.js';
 import { AssoMembershipRole } from '@/assos/interfaces/membership-role.interface.js';
@@ -17,21 +17,26 @@ import { AssosSearchReqDto } from '@/assos/dto/req/assos-search-req.dto.js';
 import { AssoOverviewResDto } from '@/assos/dto/res/asso-overview-res.dto.js';
 import { AssoDetailResDto } from '@/assos/dto/res/asso-detail-res.dto.js';
 import { AssoMembersResDto } from '@/assos/dto/res/asso-members-res.dto.js';
-import { AssosRoleCreateReqDto } from '@/assos/dto/req/assos-role-create.dto.js';
+import { AssosRoleCreateReqDto } from '@/assos/dto/req/assos-role-create-req.dto.js';
 import {
   AssoRoleOverviewResDto,
   AssoRole,
   AssoRoleListResDto,
   AssoRoleResDto,
 } from '@/assos/dto/res/assos-role-res.dto.js';
-import { AssosRoleUpdateReqDto } from '@/assos/dto/req/assos-role-update.dto.js';
-import { AssosMemberCreateReqDto } from '@/assos/dto/req/assos-member-create.dto.js';
-import { AssosMemberUpdateReqDto } from '@/assos/dto/req/assos-member-update.dto.js';
+import { AssosRoleUpdateReqDto } from '@/assos/dto/req/assos-role-update-req.dto.js';
+import { AssosMemberCreateReqDto } from '@/assos/dto/req/assos-member-create-req.dto.js';
+import { AssosMemberUpdateReqDto } from '@/assos/dto/req/assos-member-update-req.dto.js';
 import { AssoMembershipResDto } from '@/assos/dto/res/assos-membership-res.dto.js';
 import { UsersService } from '@/users/users.service.js';
-import { ConfigService } from '@/config/config.service.js';
 import { AssosUpdateReqDto } from '@/assos/dto/req/assos-update-req.dto.js';
 import { ImageMediaPreset } from '@/prisma/types.js';
+import { AssosAccessRequestReqDto } from '@/assos/dto/req/assos-access-request-req.dto.js';
+import { AssosAccessConfirmReqDto } from '@/assos/dto/req/assos-access-confirm-req.dto.js';
+import { AssosAccessInfoResDto } from '@/assos/dto/res/assos-access-info-res.dto.js';
+import { AssosAccessRequestResDto } from '@/assos/dto/res/assos-access-request-res.dto.js';
+import { AssosAccessConfirmResDto } from '@/assos/dto/res/assos-access-confirm-res.dto.js';
+import { AssosAccessAttemptResDto } from '@/assos/dto/res/assos-access-attempt-res.dto.js';
 import { isValidLexicalContent } from '@ungdev/rich-turbo-editor';
 
 @Controller('assos')
@@ -40,7 +45,6 @@ export class AssosController {
   constructor(
     readonly assosService: AssosService,
     readonly userService: UsersService,
-    readonly config: ConfigService,
     readonly mediaService: ImageMediaService,
   ) {}
 
@@ -259,6 +263,61 @@ export class AssosController {
       throw new AppException(ERROR_CODE.PARAM_TOO_HIGH, 'position');
     const updatedRoles = await this.assosService.updateAssoRole(role.id, asso.id, pick(body, 'name', 'position'));
     return { roles: updatedRoles.map(this.formatPartialAssoMembershipRole) };
+  }
+
+  @Get('/access/info')
+  @ApiOperation({ description: 'Retrieve the currently valid association access action from a signed token.' })
+  @ApiOkResponse({ type: AssosAccessInfoResDto })
+  async getAssoAccessInfo(@GetUser() user: User, @Query('token') token: string): Promise<AssosAccessInfoResDto> {
+    const payload = this.assosService.decodeAssoAccessToken(token);
+    if (payload.userId !== user.id) throw new AppException(ERROR_CODE.FORBIDDEN_ASSO_ACCESS);
+
+    return this.assosService.getAssoInfo(payload);
+  }
+
+  @Post('/access/request')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ description: 'Request a signed email validation link to create or claim an association access.' })
+  @ApiOkResponse({ type: AssosAccessRequestResDto })
+  async requestAssoAccess(
+    @GetUser() user: User,
+    @Body() body: AssosAccessRequestReqDto,
+  ): Promise<AssosAccessRequestResDto> {
+    return this.assosService.requestAssoAccess(user, body.email);
+  }
+
+  @Post('/access/confirm')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ description: 'Confirm the association creation or claim flow using the signed validation token.' })
+  @ApiOkResponse({ type: AssosAccessConfirmResDto })
+  async confirmAssoAccess(
+    @GetUser() user: User,
+    @Body() body: AssosAccessConfirmReqDto,
+  ): Promise<AssosAccessConfirmResDto> {
+    const result = await this.assosService.confirmAssoAccess(user, body.token, body.name);
+    return {
+      action: result.action,
+      asso: {
+        id: result.asso.id,
+        name: result.asso.name,
+        email: result.asso.mail,
+      },
+    };
+  }
+
+  @Get('/:assoId/access/attempts')
+  @ApiOperation({ description: 'Get all access attempts for an association.' })
+  @ApiOkResponse({ type: AssosAccessAttemptResDto, isArray: true })
+  @ApiAppErrorResponse(ERROR_CODE.NO_SUCH_ASSO, 'There is no asso with the given id')
+  @ApiAppErrorResponse(
+    ERROR_CODE.FORBIDDEN_ASSOS_PERMISSIONS,
+    'The user has no permission to view access attempts for this asso',
+  )
+  async getAssoAccessAttempts(@ParamAsso() asso: Asso, @GetUser() user: User): Promise<AssosAccessAttemptResDto[]> {
+    if (!(await this.assosService.hasSomeAssoPermission(asso, user.id, 'manage_roles')))
+      throw new AppException(ERROR_CODE.FORBIDDEN_ASSOS_PERMISSIONS, asso.id, 'manage_roles');
+
+    return this.assosService.getAssoAccessAttempts(asso);
   }
 
   formatAssoOverview(asso: Asso): AssoOverviewResDto {
